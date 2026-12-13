@@ -61,10 +61,8 @@ class AwakeTask(BuffBattleTask):
             self.Alone_battle()
             return True
         else:  # 队员
-            if not self.wait_click_feature('Home_Explore', threshold=0.7,
-                                           box=self.B('Home_Explore'),
-                                           raise_if_not_found=False, time_out=6, after_sleep=1):
-                self.log_warning("找不到探索 Home_Sign")
+            if self.into_explore() is False:
+                return False
             self.info_set("步骤", "进入探索页面")
 
             if self.open_buff(self.config.get("Buff Enable", [])):
@@ -84,10 +82,8 @@ class AwakeTask(BuffBattleTask):
                 self.log_warning("等待邀请超时")
                 return False
     def awake_page(self):
-        if not self.wait_click_feature('Home_Explore', threshold=0.7,
-                                        box=self.B('Home_Explore'),
-                                        raise_if_not_found=False, time_out=6, after_sleep=1):
-            self.log_warning("找不到探索 Home_Sign")
+        if self.into_explore() is False:
+            return False
         self.info_set("步骤", "进入探索页面")
 
         if self.open_buff(self.config.get("Buff Enable", [])):
