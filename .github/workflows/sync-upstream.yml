@@ -1,0 +1,105 @@
+name: Sync Upstream And Build
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: Upstream stable tag; leave empty to detect the latest release
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: fork-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      custom_tag: ${{ steps.sync.outputs.custom_tag }}
+
+    steps:
+      - name: Checkout fork master
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+          lfs: true
+
+      - name: Configure git
+        run: |
+          git config user.name "Diffelentor"
+          git config user.email "Diffelentor@users.noreply.github.com"
+          git config core.autocrlf false
+
+      - name: Resolve upstream tag
+        id: resolve
+        env:
+          REQUESTED_TAG: ${{ inputs.upstream_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          upstream_tag="$REQUESTED_TAG"
+          if [ -z "$upstream_tag" ]; then
+            upstream_tag="$(gh api repos/YunLiuZ/ok-Onmyoji/releases/latest --jq .tag_name)"
+          fi
+          if ! printf '%s' "$upstream_tag" | grep -Eq '^v[0-9]+(\.[0-9]+){1,3}$'; then
+            echo "Invalid upstream stable tag: $upstream_tag" >&2
+            exit 1
+          fi
+          echo "upstream_tag=$upstream_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Rebase custom commits
+        id: sync
+        env:
+          UPSTREAM_TAG: ${{ steps.resolve.outputs.upstream_tag }}
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/YunLiuZ/ok-Onmyoji.git
+          git fetch upstream --tags --force
+          git fetch origin --tags --force
+
+          if ! git rev-parse --verify --quiet "refs/tags/$UPSTREAM_TAG" >/dev/null; then
+            echo "Upstream tag does not exist: $UPSTREAM_TAG" >&2
+            exit 1
+          fi
+
+          max_post=0
+          while IFS= read -r remote_ref; do
+            remote_tag="${remote_ref#refs/tags/}"
+            suffix="${remote_tag#${UPSTREAM_TAG}-post}"
+            if [ "$suffix" != "$remote_tag" ] && [[ "$suffix" =~ ^[0-9]+$ ]]; then
+              if [ "$suffix" -gt "$max_post" ]; then
+                max_post="$suffix"
+              fi
+            fi
+          done < <(git ls-remote --tags origin "refs/tags/${UPSTREAM_TAG}-post*")
+
+          if git merge-base --is-ancestor "$UPSTREAM_TAG" HEAD; then
+            echo "Fork master already contains $UPSTREAM_TAG"
+          else
+            echo "Rebasing custom commits onto $UPSTREAM_TAG"
+            git rebase "$UPSTREAM_TAG"
+            git push --force-with-lease origin HEAD:master
+          fi
+
+          next_post=$((max_post + 1))
+          custom_tag="${UPSTREAM_TAG}-post${next_post}"
+          git tag "$custom_tag"
+          git push origin "$custom_tag"
+          echo "custom_tag=$custom_tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: sync
+    uses: ./.github/workflows/build.yml
+    with:
+      tag: ${{ needs.sync.outputs.custom_tag }}
+    permissions:
+      contents: write
