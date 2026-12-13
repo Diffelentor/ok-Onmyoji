@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -202,8 +203,34 @@ def _github_token() -> str | None:
         )
         blob = credential.get("CredentialBlob") or b""
         return blob.decode("utf-8").strip() or None
-    except (ImportError, OSError):
+    except Exception:
+        return _git_credential_token()
+
+
+def _git_credential_token() -> str | None:
+    env = os.environ.copy()
+    env.update(
+        {
+            "GCM_INTERACTIVE": "Never",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+    )
+    try:
+        completed = subprocess.run(
+            ["git", "credential", "fill"],
+            input="protocol=https\nhost=github.com\n\n",
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=env,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
         return None
+    for line in completed.stdout.splitlines():
+        if line.startswith("password="):
+            return line.partition("=")[2].strip() or None
+    return None
 
 
 def _state_path() -> str:
