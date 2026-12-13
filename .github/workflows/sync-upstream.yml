@@ -80,7 +80,10 @@ jobs:
                 max_post="$suffix"
               fi
             fi
-          done < <(git ls-remote --tags origin "refs/tags/${UPSTREAM_TAG}-post*")
+          done < <(
+            git ls-remote --tags origin "refs/tags/${UPSTREAM_TAG}-post*" |
+              awk '{print $2}'
+          )
 
           if git merge-base --is-ancestor "$UPSTREAM_TAG" HEAD; then
             echo "Fork master already contains $UPSTREAM_TAG"
