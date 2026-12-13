@@ -2,6 +2,7 @@ import time
 import logging
 import ok
 from src.config import config
+from src.fork_update import start_background_update_check
 from src.window_device import update_pc_window
 
 if __name__ == '__main__':
@@ -121,4 +122,5 @@ if __name__ == '__main__':
         pass
 
     ok = ok.OK(config)
+    start_background_update_check(config.get('instance_id', 1))
     ok.start()
