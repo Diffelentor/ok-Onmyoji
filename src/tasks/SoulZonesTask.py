@@ -32,7 +32,7 @@ class SoulZonesTask(BuffBattleTask):
             },
             "Soul Zones": {
                 "type": "drop_down",
-                "options": ["拾层","悲鸣", "神罚", "虚无"],
+                "options": ["拾层", "玖层", "悲鸣", "神罚", "虚无"],
             },
         })
 
