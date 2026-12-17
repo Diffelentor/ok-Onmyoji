@@ -370,11 +370,8 @@ class BaseOmjTask(BaseTask):
         return any(self.find_one(name, threshold=0.8, box=self.B('Home_Exp' if wide else name))
                    for name in ('Home_Town', 'Home_Explore'))
 
-    def _yinyang_lodge_visible(self):
-        return bool(self.find_one('YinYang_Lodge', threshold=0.75, box=self.B('YinYang_Lodge')))
-
     def _home_menu_visible(self):
-        if self._yinyang_lodge_visible():
+        if self.find_one('YinYang_Lodge', threshold=0.75, box=self.B('YinYang_Lodge')):
             return True
         bottom = self.B('bottom')
         return any(self.find_one(name, threshold=0.75, box=bottom)
@@ -407,15 +404,11 @@ class BaseOmjTask(BaseTask):
 
         position = self._home_position()
         if position is None:
-            # 只有确认看到阴阳寮按钮时才复位；其他底部图标可能在战斗结算页误匹配，
-            # 此时返回 False，让 Back_Home 按正常返回流程处理。
-            return self._yinyang_lodge_visible() and self.reset()
+            # 只有底部菜单可见时，沿用进出阴阳寮的方式复位。
+            return self._home_menu_visible() and self.reset()
         if not self._ensure_home_menu():
             return False
-        if position == 'normal':
-            return True
-        # 偏移位置同样只有确认看到阴阳寮按钮时才复位。
-        return self._yinyang_lodge_visible() and self.reset()
+        return position == 'normal' or self.reset()
 
     def _click_home_navigation(self, feature):
         if button := self.find_one(feature, box=self.B(feature), threshold=0.8):
