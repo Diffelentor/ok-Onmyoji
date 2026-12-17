@@ -19,6 +19,64 @@ class BaseBattleTask(BaseOmjTask):
         rect = random.choice(self.SAFE_SETTLE_RECTS)
         self.click_rect_random(rect, after_sleep=after_sleep)
 
+    def _claim_finish_treasures(self):
+        """等待并逐个点击探索章节结束后出现的奖励宝箱。"""
+        reward_box = self.B('full')
+        if not self.wait_feature(
+            'Exploration_Finish_Treasure',
+            threshold=0.8,
+            time_out=5,
+            box=reward_box,
+            raise_if_not_found=False,
+        ):
+            return False
+
+        self.log_info("检测到章节奖励宝箱，开始逐个领取")
+        clicked_centers = []
+        claimed = 0
+        idle_checks = 0
+        while claimed < 12 and idle_checks < 4:
+            treasures = self.find_feature(
+                'Exploration_Finish_Treasure',
+                threshold=0.8,
+                box=reward_box,
+            ) or []
+            target = None
+            for treasure in treasures:
+                center = (
+                    treasure.x + treasure.width // 2,
+                    treasure.y + treasure.height // 2,
+                )
+                attempts = sum(
+                    count
+                    for clicked, count in clicked_centers
+                    if abs(center[0] - clicked[0]) <= 20
+                    and abs(center[1] - clicked[1]) <= 20
+                )
+                if attempts < 2:
+                    target = (treasure, center, attempts)
+                    break
+
+            if target is None:
+                idle_checks += 1
+                self.sleep(0.5)
+                continue
+
+            idle_checks = 0
+            treasure, center, attempts = target
+            self.click_rect_random(treasure, after_sleep=1)
+            clicked_centers.append((center, 1))
+            if attempts == 0:
+                claimed += 1
+                self.log_info(f"已点击章节奖励宝箱，第 {claimed} 个")
+            self.sleep(0.5)
+
+        if claimed:
+            self.log_info(f"本章奖励领取完成，共点击 {claimed} 个宝箱")
+        else:
+            self.log_warning("检测到宝箱但未能点击领取")
+        return True
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.green = {

@@ -212,12 +212,7 @@ class ExplorationTask(BuffBattleTask):
                 return False
             self.sleep(3)
 
-            if self.wait_feature('Exploration_Finish_Treasure',
-                                 threshold=0.8,
-                                 time_out=2,
-                                 box=self.B('full'),
-                                 raise_if_not_found=False,
-                                 ):
+            if self._claim_finish_treasures():
                 if not self.wait_click_feature('Back', threshold=0.7,
                                                box=self.B('Back'),
                                                raise_if_not_found=False, time_out=5, after_sleep=1):
@@ -441,19 +436,7 @@ class ExplorationTask(BuffBattleTask):
                 return False
             self.sleep(2)
 
-            if self.wait_feature('Exploration_Finish_Treasure',
-                                         threshold=0.8,
-                                         time_out=2,
-                                         box=self.B('full'),
-                                         raise_if_not_found=False,
-                                         ):
-                if not self.wait_click_feature('Back', threshold=0.7,
-                                               box=self.B('Back'),
-                                               raise_if_not_found=False, time_out=5, after_sleep=1):
-                    self.log_warning("找不到Back")
-                if self.ocr_and_click("确认", 1, box=self.box_of_screen(0.53, 0.5, 0.68, 0.62)):
-                    self.log_info("点击确认")
-            else:
+            if not self._claim_finish_treasures():
                 self.ocr_and_click(['二十八'], 1, box=self.box_of_screen(0.82, 0.62, 0.92, 0.68))
         if self.ocr_and_click("取消", time_out=2,box=self.box_of_screen(0.33, 0.55, 0.48, 0.66)):
             self.Back_Home()
