@@ -11,6 +11,7 @@ logger = Logger.get_logger(__name__)
 # ── 全局任务注册（新增任务只改这里）──
 from src.tasks.DailyTask import DailyTask
 from src.tasks.ExplorationTask import ExplorationTask
+from src.tasks.MainStoryTask import MainStoryTask
 from src.tasks.DelegationTask import DelegationTask
 from src.tasks.SoulZonesTask import SoulZonesTask
 from src.tasks.AreaBossTask import AreaBossTask
@@ -40,6 +41,7 @@ TASK_MAP = {
     "日常-寮内-狩猎战": HuntTask,
     "战斗-魂土": SoulZonesTask,
     "战斗-困难二十八": ExplorationTask,
+    "战斗-主线": MainStoryTask,
     "战斗-御灵": GoryouRealmTask,
     "战斗-契灵": KilingTask,
     "周常-秘闻竞速":SecretTask,

@@ -129,10 +129,10 @@ class ExplorationTask(BuffBattleTask):
             #                                                    raise_if_not_found=False, time_out=3, after_sleep=0.5),
             #         raise_if_not_found=False):
             if (self.wait_click_feature('Exploration_Battle', threshold=0.7,
-                                        box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
+                                        box=self.B('full'),
                                         raise_if_not_found=False, time_out=3, after_sleep=0.5)):
                 if (self.wait_click_feature('Exploration_Battle', threshold=0.7,
-                                            box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
+                                            box=self.B('full'),
                                             raise_if_not_found=False, time_out=1, after_sleep=0.5)):
                     self.log_info("第一次没点到")
                     self.log_info("进入战斗")
@@ -163,7 +163,7 @@ class ExplorationTask(BuffBattleTask):
                 self.log_info("移动")
         def final_battle():
             if self.wait_click_feature('Exploration_Final_Battle', threshold=0.9,
-                                    box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
+                                    box=self.B('full'),
                                     raise_if_not_found=False, time_out=3, after_sleep=2):
                 res = self.Find_finish(self.BattleTime)
                 if res == 2:
@@ -215,7 +215,7 @@ class ExplorationTask(BuffBattleTask):
             if self.wait_feature('Exploration_Finish_Treasure',
                                  threshold=0.8,
                                  time_out=2,
-                                 box=self.box_of_screen(0.36, 0.43, 0.69, 0.83),
+                                 box=self.B('full'),
                                  raise_if_not_found=False,
                                  ):
                 if not self.wait_click_feature('Back', threshold=0.7,
@@ -257,7 +257,7 @@ class ExplorationTask(BuffBattleTask):
                 return False
         def final_battle():
             if self.wait_click_feature('Exploration_Final_Battle', threshold=0.9,
-                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
+                                       box=self.B('full'),
                                        raise_if_not_found=False, time_out=3, after_sleep=2):
                 self.log_info("找到了")
                 res = self.Find_finish(self.BattleTime)
@@ -352,10 +352,10 @@ class ExplorationTask(BuffBattleTask):
             #                                                    raise_if_not_found=False, time_out=3, after_sleep=0.5),
             #         raise_if_not_found=False):
             if (self.wait_click_feature('Exploration_Battle', threshold=0.7,
-                                        box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
+                                        box=self.B('full'),
                                         raise_if_not_found=False, time_out=3, after_sleep=0.5)):
                 if (self.wait_click_feature('Exploration_Battle', threshold=0.7,
-                                            box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
+                                            box=self.B('full'),
                                             raise_if_not_found=False, time_out=2, after_sleep=0.5)):
                     self.log_info("第一次没点到")
                     self.log_info("进入战斗")
@@ -387,7 +387,7 @@ class ExplorationTask(BuffBattleTask):
 
         def final_battle():
             if self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
-                                       box=self.box_of_screen(0.16, 0.22, 1.0, 0.88),
+                                       box=self.B('full'),
                                        raise_if_not_found=False, time_out=6, after_sleep=2):
                 self.Find_finish(self.BattleTime)
                 self.log_info(
@@ -444,7 +444,7 @@ class ExplorationTask(BuffBattleTask):
             if self.wait_feature('Exploration_Finish_Treasure',
                                          threshold=0.8,
                                          time_out=2,
-                                         box=self.box_of_screen(0.36, 0.43, 0.69, 0.83),
+                                         box=self.B('full'),
                                          raise_if_not_found=False,
                                          ):
                 if not self.wait_click_feature('Back', threshold=0.7,
@@ -460,7 +460,3 @@ class ExplorationTask(BuffBattleTask):
             return True
         else:
             return False
-
-
-
-        

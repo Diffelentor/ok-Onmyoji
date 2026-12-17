@@ -159,6 +159,7 @@ config = {
         # ── 战斗 ──
         ["src.tasks.SoulZonesTask", "SoulZonesTask"],
         ["src.tasks.ExplorationTask", "ExplorationTask"],
+        ["src.tasks.MainStoryTask", "MainStoryTask"],
         ["src.tasks.AwakeTask", "AwakeTask"],
         ["src.tasks.KilingTask", "KilingTask"],
         ["src.tasks.GoryouRealmTask", "GoryouRealmTask"],
