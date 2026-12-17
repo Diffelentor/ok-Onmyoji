@@ -412,7 +412,10 @@ class BaseOmjTask(BaseTask):
             return self._yinyang_lodge_visible() and self.reset()
         if not self._ensure_home_menu():
             return False
-        return position == 'normal' or self.reset()
+        if position == 'normal':
+            return True
+        # 偏移位置同样只有确认看到阴阳寮按钮时才复位。
+        return self._yinyang_lodge_visible() and self.reset()
 
     def _click_home_navigation(self, feature):
         if button := self.find_one(feature, box=self.B(feature), threshold=0.8):

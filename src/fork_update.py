@@ -52,7 +52,7 @@ def _check_in_background() -> None:
         except ImportError:
             log.info("fork update skipped: pyappify is not installed")
             return
-        if not pyappify.uses_launcher():
+        if not _uses_launcher(pyappify):
             log.info("fork update skipped: running from a source checkout")
             return
 
@@ -87,6 +87,21 @@ def _check_in_background() -> None:
         pyappify.update_to_version(target_tag)
     except Exception:
         log.exception("fork update check failed; the current version will continue to run")
+
+
+def _uses_launcher(pyappify_module: Any) -> bool:
+    """Support both PyAppify 1.x and 2.x public module layouts."""
+    for owner in (
+        pyappify_module,
+        getattr(pyappify_module, "updates", None),
+    ):
+        uses_launcher = getattr(owner, "uses_launcher", None)
+        if callable(uses_launcher):
+            return bool(uses_launcher())
+    return bool(
+        getattr(pyappify_module, "pyappify_version", None)
+        or getattr(pyappify_module, "pyappify_executable", None)
+    )
 
 
 def _session() -> requests.Session:
