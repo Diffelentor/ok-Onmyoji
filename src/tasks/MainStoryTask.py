@@ -11,6 +11,7 @@ class MainStoryTask(BuffBattleTask):
     NUDGE_START_RATIO = (0.5, 0.45)
     NUDGE_END_RATIO = (0.5, 0.55)
     SCROLL_DURATION = 2.0
+    NUDGE_DURATION = 3.0
     SWIPE_SETTLE_SECONDS = 2.5
     CHAPTER_MAX = 28
     CHAPTER_MAX_SWIPES = 20
@@ -87,6 +88,9 @@ class MainStoryTask(BuffBattleTask):
                 self.sleep(1)
 
             chapter_name = self._to_chinese_number(chapter)
+            if index > 0 and single_mode and not self._ensure_in_exploration_interface():
+                self.log_warning(f"第{chapter_name}章开始前无法恢复探索界面，跳过该章节")
+                continue
             self.log_info(f"开始挑战第{chapter_name}章，每章挑战 {self.AttackNumber} 次")
             page_result = self.Exploration_page(
                 chapter,
@@ -297,10 +301,10 @@ class MainStoryTask(BuffBattleTask):
             label = "小幅向小号滑动"
         self.log_info(
             f"{label}：({start[0]:.3f}, {start[1]:.3f}) -> "
-            f"({end[0]:.3f}, {end[1]:.3f})，时长 {self.SCROLL_DURATION:.2f}s"
+            f"({end[0]:.3f}, {end[1]:.3f})，时长 {self.NUDGE_DURATION:.2f}s"
         )
         self._swipe(
-            start[0], start[1], end[0], end[1], self.SCROLL_DURATION
+            start[0], start[1], end[0], end[1], self.NUDGE_DURATION
         )
         self.sleep(self.SWIPE_SETTLE_SECONDS)
 
@@ -321,8 +325,13 @@ class MainStoryTask(BuffBattleTask):
             if chapter in by_chapter and chapter + 1 in by_chapter:
                 return entries
             if not visible:
-                self.log_warning(f"右侧窗口未识别到章节，无法定位 {target}/{next_target}")
-                return None
+                self.log_warning(
+                    f"右侧窗口未识别到章节，尝试恢复探索界面后继续定位 "
+                    f"{target}/{next_target}"
+                )
+                if not self._ensure_in_exploration_interface():
+                    return None
+                continue
 
             if tuple(visible) == last_visible:
                 unchanged += 1
@@ -463,18 +472,17 @@ class MainStoryTask(BuffBattleTask):
         return False
 
     def _is_in_exploration_interface(self):
-        if self._visible_chapter_entries():
-            return True
-        return bool(
-            self.ocr(
-                match=re.compile(r"主线|玩法"),
-                box=self.box_of_screen(0.80, 0.20, 0.995, 0.32),
-                threshold=0.3,
-            )
-        )
+        # 过渡动画或弹窗遮挡时也可能识别到单个章节号，
+        # 至少连续检测到两个章节后才视为真正处于探索界面。
+        return len(self._visible_chapter_entries()) >= 2
 
     def _ensure_in_exploration_interface(self, max_backs=3):
-        if self._is_in_exploration_interface():
+        if self.wait_until(
+            self._is_in_exploration_interface,
+            time_out=2,
+            settle_time=0.5,
+            raise_if_not_found=False,
+        ):
             self.log_info("当前已在探索界面，无需返回")
             return True
 
@@ -499,7 +507,7 @@ class MainStoryTask(BuffBattleTask):
                     if self.wait_until(
                         self._is_in_exploration_interface,
                         time_out=3,
-                        settle_time=0,
+                        settle_time=0.5,
                         raise_if_not_found=False,
                     ):
                         self.log_info("已返回探索界面")
@@ -508,7 +516,12 @@ class MainStoryTask(BuffBattleTask):
                 self.log_warning("找不到 Back，无法返回探索界面")
                 return False
 
-            if self._is_in_exploration_interface():
+            if self.wait_until(
+                self._is_in_exploration_interface,
+                time_out=3,
+                settle_time=0.5,
+                raise_if_not_found=False,
+            ):
                 self.log_info(f"已返回探索界面，共返回 {attempt} 次")
                 return True
 
@@ -523,7 +536,7 @@ class MainStoryTask(BuffBattleTask):
             if self.wait_until(
                 self._is_in_exploration_interface,
                 time_out=3,
-                settle_time=0,
+                settle_time=0.5,
                 raise_if_not_found=False,
             ):
                 self.log_info(f"已返回探索界面，共返回 {attempt} 次")
@@ -650,9 +663,10 @@ class MainStoryTask(BuffBattleTask):
                 self.sleep(1)
                 self.log_info("移动")
         def final_battle():
-            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.9,
+            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.65,
                                     box=self.B('full'),
-                                    raise_if_not_found=False, time_out=3, after_sleep=2):
+                                    raise_if_not_found=False, time_out=3, after_sleep=2,
+                                    settle_time=0):
                 res = self.Find_finish(self.BattleTime)
                 if res == 2:
                     self.log_warning("战斗失败！！")
@@ -739,9 +753,10 @@ class MainStoryTask(BuffBattleTask):
                 self.log_warning("战斗超时！！")
                 return False
         def final_battle():
-            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.9,
+            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.65,
                                        box=self.B('full'),
-                                       raise_if_not_found=False, time_out=3, after_sleep=2):
+                                       raise_if_not_found=False, time_out=3, after_sleep=2,
+                                       settle_time=0):
                 self.log_info("找到了")
                 res = self.Find_finish(self.BattleTime)
                 if res == 2:
@@ -869,9 +884,10 @@ class MainStoryTask(BuffBattleTask):
                 self.log_info("移动")
 
         def final_battle():
-            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
+            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.65,
                                        box=self.B('full'),
-                                       raise_if_not_found=False, time_out=6, after_sleep=2):
+                                       raise_if_not_found=False, time_out=6, after_sleep=2,
+                                       settle_time=0):
                 self.Find_finish(self.BattleTime)
                 self.log_info(
                     f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")

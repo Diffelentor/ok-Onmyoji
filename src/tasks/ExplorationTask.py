@@ -162,9 +162,10 @@ class ExplorationTask(BuffBattleTask):
                 self.sleep(1)
                 self.log_info("移动")
         def final_battle():
-            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.9,
+            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.65,
                                     box=self.B('full'),
-                                    raise_if_not_found=False, time_out=3, after_sleep=2):
+                                    raise_if_not_found=False, time_out=3, after_sleep=2,
+                                    settle_time=0):
                 res = self.Find_finish(self.BattleTime)
                 if res == 2:
                     self.log_warning("战斗失败！！")
@@ -251,9 +252,10 @@ class ExplorationTask(BuffBattleTask):
                 self.log_warning("战斗超时！！")
                 return False
         def final_battle():
-            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.9,
+            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.65,
                                        box=self.B('full'),
-                                       raise_if_not_found=False, time_out=3, after_sleep=2):
+                                       raise_if_not_found=False, time_out=3, after_sleep=2,
+                                       settle_time=0):
                 self.log_info("找到了")
                 res = self.Find_finish(self.BattleTime)
                 if res == 2:
@@ -381,9 +383,10 @@ class ExplorationTask(BuffBattleTask):
                 self.log_info("移动")
 
         def final_battle():
-            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.7,
+            if self.wait_click_feature('Exploration_Final_Battle', threshold=0.65,
                                        box=self.B('full'),
-                                       raise_if_not_found=False, time_out=6, after_sleep=2):
+                                       raise_if_not_found=False, time_out=6, after_sleep=2,
+                                       settle_time=0):
                 self.Find_finish(self.BattleTime)
                 self.log_info(
                     f"第 {self.count} 次战斗结束 总共{self.AttackNumber} 第 {self.trigger_count} 次战斗")
