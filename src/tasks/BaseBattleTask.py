@@ -6,6 +6,10 @@ from src.tasks.BaseOmjTask import BaseOmjTask
 
 class BaseBattleTask(BaseOmjTask):
     """战斗任务基类：统一管理阵容锁定、预设队伍切换等战斗配置。"""
+    REWARD_MAX_CLICKS = 12
+    REWARD_IDLE_CHECKS = 16
+    REWARD_POLL_SECONDS = 0.5
+
     # 结算界面四周安全空白区（避开 3x6 御魂掉落区 x:0.20~0.83, y:0.23~0.77 及底部锁定/挑战按钮、右上公告、左下图标）
     SAFE_SETTLE_RECTS = (
         (0.22, 0.08, 0.58, 0.18),  # 上方空白
@@ -32,47 +36,32 @@ class BaseBattleTask(BaseOmjTask):
             return False
 
         self.log_info("检测到章节奖励宝箱，开始逐个领取")
-        clicked_centers = []
-        claimed = 0
+        clicks = 0
         idle_checks = 0
-        while claimed < 12 and idle_checks < 4:
+        while clicks < self.REWARD_MAX_CLICKS and idle_checks < self.REWARD_IDLE_CHECKS:
             treasures = self.find_feature(
                 'Exploration_Finish_Treasure',
                 threshold=0.8,
                 box=reward_box,
             ) or []
-            target = None
-            for treasure in treasures:
-                center = (
-                    treasure.x + treasure.width // 2,
-                    treasure.y + treasure.height // 2,
-                )
-                attempts = sum(
-                    count
-                    for clicked, count in clicked_centers
-                    if abs(center[0] - clicked[0]) <= 20
-                    and abs(center[1] - clicked[1]) <= 20
-                )
-                if attempts < 2:
-                    target = (treasure, center, attempts)
-                    break
-
-            if target is None:
+            if not treasures:
                 idle_checks += 1
-                self.sleep(0.5)
+                self.sleep(self.REWARD_POLL_SECONDS)
                 continue
 
             idle_checks = 0
-            treasure, center, attempts = target
+            if len(treasures) > 1:
+                self.log_info(f"当前画面识别到 {len(treasures)} 个奖励宝箱")
+            treasure = treasures[0]
             self.click_rect_random(treasure, after_sleep=1)
-            clicked_centers.append((center, 1))
-            if attempts == 0:
-                claimed += 1
-                self.log_info(f"已点击章节奖励宝箱，第 {claimed} 个")
-            self.sleep(0.5)
+            # 点击奖励后的边缘空白，关闭领取提示后再检测下一个奖励。
+            self.click_battle_blank(after_sleep=1)
+            clicks += 1
+            self.log_info(f"已点击章节奖励宝箱，第 {clicks} 个")
+            self.sleep(self.REWARD_POLL_SECONDS)
 
-        if claimed:
-            self.log_info(f"本章奖励领取完成，共点击 {claimed} 个宝箱")
+        if clicks:
+            self.log_info(f"本章奖励领取完成，共点击 {clicks} 个宝箱")
         else:
             self.log_warning("检测到宝箱但未能点击领取")
         return True
