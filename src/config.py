@@ -175,6 +175,7 @@ config = {
 
 
         # ── 其他 ──
+        ["src.tasks.ClickUntilTextTask", "ClickUntilTextTask"],
         ["src.tasks.RestartGameTask", "RestartGameTask"],
         ["ok", "DiagnosisTask"],
         ["src.tasks.TaskLoop", "TaskLoop"],
