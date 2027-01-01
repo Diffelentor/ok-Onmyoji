@@ -174,7 +174,12 @@ config = {
         ["src.tasks.UberBossTask", "UberBossTask"],
 
 
+        # ── 休闲 ──
+        ["src.tasks.CourtyardTask", "CourtyardTask"],
+
         # ── 其他 ──
+        ["src.tasks.BattleDebugTask", "BattleDebugTask"],
+        ["src.tasks.StoryModeTask", "StoryModeTask"],
         ["src.tasks.ClickUntilTextTask", "ClickUntilTextTask"],
         ["src.tasks.RestartGameTask", "RestartGameTask"],
         ["ok", "DiagnosisTask"],

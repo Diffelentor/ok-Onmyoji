@@ -1,5 +1,12 @@
 import re
 import random
+from functools import lru_cache
+from pathlib import Path
+from time import monotonic
+
+import cv2
+import numpy as np
+from ok.feature.Box import Box, relative_box
 
 from src.tasks.BaseBattleTask import BaseBattleTask
 
@@ -35,6 +42,101 @@ class DuelTask(BaseBattleTask):
             5: (0.78, 0.58, 0.80, 0.65),
             6: (0.51, 0.69, 0.53, 0.73),
         }
+
+    # 原始模板按 2560×1440 截取。两个按钮在不同客户端的字号变化不一致。
+    _AUTO_BUTTONS = {
+        "Duel_Auto_Choose": ("Duel_Auto_Choose_2560x1440_60_244.png",
+                             (0, 0.13, 0.08, 0.27), range(98, 105)),
+        "Duel_Auto_Battle": ("Duel_Auto_Battle_2560x1440_70_1291.png",
+                             (0, 0.74, 0.13, 0.99), (*range(83, 89), 90, 95, 100, 102)),
+    }
+
+    @staticmethod
+    @lru_cache(maxsize=2)
+    def _auto_original(name):
+        filename = DuelTask._AUTO_BUTTONS[name][0]
+        path = Path(__file__).resolve().parents[2] / "assets" / "templates" / filename
+        image = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError(f"无法读取斗技模板 {filename}")
+        return image
+
+    @staticmethod
+    @lru_cache(maxsize=8)
+    def _auto_templates(name, width, height):
+        original = DuelTask._auto_original(name)
+        base = min(width / 2560, height / 1440)
+        # 轻微平滑减小缩放插值差异，极小窗口减弱平滑以保留笔画。
+        sigma = min(0.85, height / 420)
+        templates = []
+        for percent in DuelTask._AUTO_BUTTONS[name][2]:
+            scale = base * percent / 100
+            if min(original.shape[:2]) * scale < 8:
+                continue
+            method = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
+            image = cv2.resize(original, None, fx=scale, fy=scale, interpolation=method)
+            templates.append(cv2.GaussianBlur(image, (5, 5), sigma))
+        return templates, sigma
+
+    def _auto_button(self, frame, name):
+        h, w = frame.shape[:2]
+        search = relative_box(w, h, *self._AUTO_BUTTONS[name][1], name="search_" + name)
+        area = frame[search.y:search.y + search.height, search.x:search.x + search.width, :3]
+        if not area.size:
+            return None
+        templates, sigma = self._auto_templates(name, w, h)
+        area = cv2.GaussianBlur(area, (5, 5), sigma)
+        best = None
+        for icon in templates:
+            ih, iw = icon.shape[:2]
+            if ih > area.shape[0] or iw > area.shape[1]:
+                continue
+            scores = cv2.matchTemplate(area, icon, cv2.TM_CCOEFF_NORMED)
+            _, score, _, (x, y) = cv2.minMaxLoc(scores)
+            if score >= 0.8 and (best is None or score > best.confidence):
+                best = Box(search.x + x, search.y + y, iw, ih, score, name)
+        self.draw_boxes(search.name, [search], "blue")
+        self.draw_boxes(name, [best] if best else [], "red")
+        return best
+
+    def _enable_duel_auto(self):
+        # 匹配对手的耗时不固定。等待期间也检查战斗状态，避免错过直接开战的情况。
+        next_ocr = 0
+
+        def detect():
+            nonlocal next_ocr
+            frame = self.frame
+            if frame is None:
+                return None
+            if check_choose:
+                button = self._auto_button(frame, "Duel_Auto_Choose")
+                if button:
+                    return button
+            manual = self._auto_button(frame, "Duel_Auto_Battle")
+            if manual:
+                return manual
+            if monotonic() >= next_ocr:
+                h, w = frame.shape[:2]
+                if self.ocr(match=re.compile(r"^\s*(自动|普攻|妖术)\s*$"), threshold=0.8,
+                            frame=frame, box=relative_box(w, h, 0, 0.85, 0.13, 1)):
+                    return "auto"
+                next_ocr = monotonic() + 1
+            return None
+
+        for check_choose in (True, False):
+            found = self.wait_until(detect, time_out=120, settle_time=0.5)
+            if not found:
+                self.log_warning("斗技等待超时，未确认战斗模式，转入结算检测")
+                return False
+            if isinstance(found, str):
+                self.log_info("斗技已开启自动战斗")
+                return True
+            is_manual = found.name == "Duel_Auto_Battle"
+            action = "手动切换为自动" if is_manual else "自动上阵"
+            self.log_info(f"斗技{action}，模板 {found.width}×{found.height}，匹配度 {found.confidence:.3f}")
+            self.click_box(found, after_sleep=0.3)
+            if is_manual:
+                return True
 
     def _current_rank_idx(self):
         """OCR 检测当前段位，返回段位索引，识别不到返回 -1。"""
@@ -153,17 +255,8 @@ class DuelTask(BaseBattleTask):
                     break
             self.sleep(1)
             self.click_rect_random((0.92, 0.81, 0.95, 0.88)) #start
-            if not self.wait_click_feature('Duel_Auto_Choose', threshold=0.8,
-                                           time_out=6, box=self.box_of_screen(0.0, 0.13, 0.08, 0.27),
-                                           raise_if_not_found=False):
-                self.log_warning("没有检测到自动上阵")
-            if not self.wait_click_feature('Duel_Auto_Battle', threshold=0.8,
-                                           time_out=120, box=self.box_of_screen(0.0, 0.74, 0.13, 0.99),
-                                           raise_if_not_found=False):
-                self.log_warning("没有检测到自动战斗")
-            self.log_info("进入绿标")
-            self.sleep(0.3)
-            if self.GreenNum != 0:
+            if self._enable_duel_auto() and self.GreenNum != 0:
+                self.log_info("进入绿标")
                 self.click_rect_random(self.green[self.GreenNum])
             if self.Find_finish(self.BattleTime) != 1:
                 self.Back_Home()

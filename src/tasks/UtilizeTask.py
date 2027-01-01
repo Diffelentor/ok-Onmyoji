@@ -45,14 +45,20 @@ class UtilizeTask(BaseOmjTask):
 
     def run(self):
         if self.in_home_and_back():
-            self.Utilize_page()
-            if self.config.get("KekkaiActivation"):
-                self.KekkaiActivation()
-
-            if self.config.get("KekkaiUtilize"):
-                self.KekkaiUtilize()
+            self.run_configured_kekkai()
         self.Back_Home()
-            
+
+    def run_configured_kekkai(self):
+        """从庭院进入结界并执行已启用的选项，由调用方负责返回庭院。"""
+        if not self.Utilize_page():
+            return False
+        ok = True
+        if self.config.get("KekkaiActivation"):
+            ok = self.KekkaiActivation()
+        if self.config.get("KekkaiUtilize"):
+            if not self.KekkaiUtilize():
+                ok = False
+        return ok
 
     def _extract_kekkai_time(self, ocr_results):
         """从 OCR 结果中提取结界卡剩余时间并保存。"""
@@ -70,6 +76,7 @@ class UtilizeTask(BaseOmjTask):
                                         box=self.B('YinYang_Lodge'),
                                         raise_if_not_found=False, time_out=6, after_sleep=1):
             self.log_warning("找不到YinYang_Lodge")
+            return False
         self.info_set("步骤", "进入YinYang_Lodge")
 
         if not self.wait_click_feature('Utilize_Kekkai', threshold=0.7,
@@ -79,15 +86,12 @@ class UtilizeTask(BaseOmjTask):
                                   box=self.box_of_screen(0.66, 0.84, 1, 1), time_out=6)):
                 
                 self.log_warning("找不到Utilize_Kekkai")
+                return False
             else:
                 self.log_info(f"OCR: {text}")
         self.info_set("步骤", "进入Utilize_Kekkai")
-
-        
         self.sleep(1)
-
-        # 这一段 需要识别一个结界卡是否 已经用完了
-        
+        return True
 
     def KekkaiActivation(self):
         if not self.wait_feature('Kekkai_Activation', threshold=0.7,

@@ -40,7 +40,7 @@ class MainStoryTask(BuffBattleTask):
             "章数": "要挑战的困难探索章节，支持 1-4,5,8-10 或 2-8.10-25，按章号升序挑战。",
             "AttackNumber": "默认按每章战斗次数计数。开启单人整轮模式后，此值表示完整轮数。",
             "单人按整轮挑战": "单人模式按顺序通关所选章节后再开始下一轮。若要挑战全部章节，请关闭跳过不匹配章节。",
-            "跳过不匹配章节": "开启后，检查相邻章节奖励槽之间是否识别到问号图；识别到才执行该章节。",
+            "跳过不匹配章节": "开启后只挑战奖励槽有问号的章节，包含第28章。",
             "问号匹配阈值": "问号图模板匹配置信度，默认 0.75。",
 
         })
@@ -114,9 +114,12 @@ class MainStoryTask(BuffBattleTask):
                     check_question_gate=self.config.get("跳过不匹配章节", True),
                     already_in_explore=in_explore,
                 )
-                if page_result or not single_mode or attempt or not self._ensure_in_exploration_interface():
+                if (page_result and page_result != "unlocated") or not single_mode or attempt or not self._ensure_in_exploration_interface():
                     break
                 in_explore = True
+            if page_result == "unlocated":
+                self.log_warning(f"第{chapter_name}章定位失败，跳过，问号状态未知")
+                continue
             if page_result == "skip":
                 self.log_warning(f"第{chapter_name}章未通过问号图检查，跳过")
                 continue
@@ -136,6 +139,9 @@ class MainStoryTask(BuffBattleTask):
             elif self.config["UserStatus"] == "单人":
                 if not self.Alone_battle(return_home=False):
                     self.log_warning(f"第{chapter_name}章单人战斗失败")
+                    return False
+                if index + 1 == rounds * len(chapters) and not self._ensure_in_exploration_interface():
+                    self.log_warning(f"第{chapter_name}章已完成，未能返回探索列表")
                     return False
 
         return True
@@ -255,17 +261,6 @@ class MainStoryTask(BuffBattleTask):
             chapter = self._parse_chinese_chapter_number(result.name)
             if chapter is None or chapter > self.CHAPTER_MAX:
                 continue
-            # OCR 偶尔把“第二十二章”读成“第一十二章”，按纵向升序纠正到下一章。
-            if chapter <= highest:
-                # 同一行被 OCR 重复返回时不能凭空推导出下一章。
-                if chapter == highest:
-                    continue
-                inferred = highest + 1
-                if inferred <= self.CHAPTER_MAX:
-                    self.log_warning(
-                        f"修正 OCR 章节误读：{result.name} → {self._chapter_label(inferred)}"
-                    )
-                    chapter = inferred
             if chapter <= highest:
                 continue
             entries.append((chapter, result))
@@ -274,19 +269,7 @@ class MainStoryTask(BuffBattleTask):
             self.log_info(f"{stage}可见章节：{[chapter for chapter, _ in entries]}")
         return entries
 
-    def _visible_chapter_numbers(self):
-        return [chapter for chapter, _ in self._visible_chapter_entries()]
-
-    def _click_visible_chapter(self, chapter, entries=None):
-        if entries is None:
-            entries = self._visible_chapter_entries()
-            if not any(n == chapter for n, _ in entries) and self._exploration_toolbar_visible():
-                # 只对目标章单独复核，不用相邻章节推算点击坐标。
-                labels = self.ocr(match=self._chapter_ocr_pattern(chapter),
-                                  box=self.box_of_screen(0.824, 0.30, 0.94, 0.76),
-                                  threshold=0.3)
-                entries = [(chapter, label) for label in labels
-                           if self._parse_chinese_chapter_number(label.name) == chapter]
+    def _click_visible_chapter(self, chapter, entries):
         result = next((box for number, box in entries if number == chapter), None)
         if result is None:
             return False
@@ -314,7 +297,7 @@ class MainStoryTask(BuffBattleTask):
             f"{direction}：({start_x:.3f}, {start_y:.3f}) -> "
             f"({end_x:.3f}, {end_y:.3f})，时长 {self.SCROLL_DURATION:.2f}s"
         )
-        self._swipe(start_x, start_y, end_x, end_y, self.SCROLL_DURATION)
+        self._chapter_swipe((start_x, start_y), (end_x, end_y), self.SCROLL_DURATION)
         # 手势消息结束不等于游戏列表惯性动画结束，等待稳定后再 OCR。
         self.sleep(self.SWIPE_SETTLE_SECONDS)
 
@@ -330,254 +313,222 @@ class MainStoryTask(BuffBattleTask):
             f"{label}：({start[0]:.3f}, {start[1]:.3f}) -> "
             f"({end[0]:.3f}, {end[1]:.3f})，时长 {self.NUDGE_DURATION:.2f}s"
         )
-        self._swipe(
-            start[0], start[1], end[0], end[1], self.NUDGE_DURATION
-        )
+        self._chapter_swipe(start, end, self.NUDGE_DURATION)
         self.sleep(self.SWIPE_SETTLE_SECONDS)
 
-    def _position_chapter_pair(self, chapter):
-        if chapter >= self.CHAPTER_MAX:
+    def _chapter_sample(self, chapter):
+        if self.next_frame() is None:
+            return {}
+        rows = dict(self._visible_chapter_entries())
+        if chapter not in rows:
+            # 只读标题列，避开奖励宝箱及页签。不能按相邻编号推测点击位置。
+            labels = self.ocr(match=self._chapter_ocr_pattern(),
+                              box=self.box_of_screen(0.824, 0.29, 0.94, 0.767),
+                              threshold=0.3)
+            for label in labels:
+                number = self._parse_chinese_chapter_number(label.name)
+                if number and number <= self.CHAPTER_MAX:
+                    rows[number] = label
+        return rows
+
+    def _chapter_swipe(self, start, end, duration):
+        interaction = self.executor.interaction
+        if type(interaction).__name__ != "PostMessageInteraction":
+            self._swipe(*start, *end, duration)
+        else:
+            # 当前 ok 的 PostMessage.swipe 把每 100ms 的运动压缩为 10ms。
+            # 按实际经过时间插值，仅调整章节列表，不影响战斗地图。
+            from time import monotonic, sleep
+            from win32con import MK_LBUTTON
+
+            h, w = self.frame.shape[:2]
+            x, y = int(start[0] * w), int(start[1] * h)
+            dx, dy = int(end[0] * w) - x, int(end[1] * h) - y
+            interaction.move(x, y)
+            interaction.mouse_down(x, y)
+            try:
+                started = monotonic()
+                while True:
+                    self.executor.check_enabled()
+                    ratio = min(1.0, (monotonic() - started) / duration)
+                    interaction.move(x + round(dx * ratio), y + round(dy * ratio), down_btn=MK_LBUTTON)
+                    if ratio >= 1:
+                        break
+                    sleep(0.02)
+            finally:
+                interaction.mouse_up()
+
+    def _reward_box(self, chapter, rows):
+        # 800 高画面一行约 118px，标题中心以下约 26–81px 为该行奖励。
+        window = self._chapter_box()
+        height = self.frame.shape[0]
+        title = rows[chapter]
+        center = title.y + title.height // 2
+        pitch = height * 0.147
+        neighbor = rows.get(chapter + 1)
+        if neighbor:
+            spacing = neighbor.y + neighbor.height // 2 - center
+            if height * 0.13 <= spacing <= height * 0.16:
+                pitch = spacing
+        top = center + round(pitch * 0.16)
+        bottom = center + round(pitch * 0.73)
+        if top < height * 0.29 or bottom > window.y + window.height:
             return None
-        target = self._chapter_label(chapter)
-        next_target = self._chapter_label(chapter + 1)
-        last_visible = None
-        unchanged = 0
+        return Box(window.x, top, window.width, bottom - top)
 
-        for attempt in range(self.CHAPTER_MAX_SWIPES):
-            entries = self._visible_chapter_entries(
-                f"定位 {target}/{next_target} 第 {attempt + 1} 次"
-            )
-            visible = [number for number, _ in entries]
-            by_chapter = {number: box for number, box in entries}
-            if chapter in by_chapter and chapter + 1 in by_chapter:
-                return entries
-            if not visible:
-                self.log_warning(
-                    f"右侧窗口未识别到章节，尝试恢复探索界面后继续定位 "
-                    f"{target}/{next_target}"
-                )
-                if not self._ensure_in_exploration_interface():
-                    return None
-                continue
-
-            if tuple(visible) == last_visible:
-                unchanged += 1
-            else:
-                unchanged = 0
-            last_visible = tuple(visible)
-            if unchanged >= 3:
-                self.log_warning(f"{target}/{next_target} 连续滑动仍无法同屏")
-                return None
-
-            if chapter not in by_chapter:
-                if chapter < min(visible):
-                    self._scroll_chapter_list(toward_larger=False)
-                elif chapter > max(visible):
-                    self._scroll_chapter_list(toward_larger=True)
-                else:
-                    # 章节落在识别范围内，通常是相邻章节滚动到了边缘或 OCR 漏识别。
-                    # 朝目标所在一侧小幅微调，让目标与下一章重新同屏。
-                    midpoint = (min(visible) + max(visible)) / 2
-                    self._scroll_small_step(toward_larger=chapter >= midpoint)
-            else:
-                self._scroll_small_step(toward_larger=True)
-        self.log_warning(f"{target}/{next_target} 超过最大滑动次数仍无法同屏")
-        return None
-
-    def _question_icon_between(self, chapter, entries=None):
-        if entries is None:
-            entries = self._visible_chapter_entries()
-        by_chapter = {number: box for number, box in entries}
-        current_box = by_chapter.get(chapter)
-        next_box = by_chapter.get(chapter + 1)
-        if current_box is None or next_box is None:
-            self.log_warning(
-                f"{self._chapter_label(chapter)}/"
-                f"{self._chapter_label(chapter + 1)} 未同时出现在识别框，无法判定"
-            )
-            return False
+    def _check_reward(self, chapter, rows):
         try:
             threshold = float(self.config.get("问号匹配阈值", "0.75"))
         except (TypeError, ValueError):
             threshold = 0.75
         threshold = max(0.1, min(threshold, 1.0))
-        window_box = self._chapter_box()
-        gap_top = current_box.y + current_box.height // 2
-        gap_bottom = next_box.y + next_box.height // 2
-        if gap_bottom - gap_top < 2:
-            self.log_warning(
-                f"{self._chapter_label(chapter)}/"
-                f"{self._chapter_label(chapter + 1)} 间距过小，无法判定"
-            )
-            return False
-        gap_box = Box(
-            window_box.x,
-            gap_top,
-            window_box.width,
-            gap_bottom - gap_top,
-        )
-        match = self.find_one(
-            "Exploration_Question",
-            threshold=0.0,
-            box=gap_box,
-        )
-        confidence = float(match.confidence) if match else 0.0
-        if confidence >= threshold:
-            self.log_info(
-                f"{self._chapter_label(chapter)} 与 "
-                f"{self._chapter_label(chapter + 1)} 奖励槽识别到问号图"
-                f"（置信度 {confidence:.3f}），允许执行"
-            )
-            return True
-        self.log_info(
-            f"{self._chapter_label(chapter)} 与 "
-            f"{self._chapter_label(chapter + 1)} 奖励槽未识别到问号图"
-            f"（最高置信度 {confidence:.3f}，阈值 {threshold:.2f}），跳过该章节"
-        )
-        return False
+        scores = []
+        first_y = rows[chapter].y
+        for sample in range(3):
+            if sample:
+                self.sleep(0.3)
+                rows = self._chapter_sample(chapter)
+            title = rows.get(chapter)
+            if not title or abs(title.y - first_y) > self.frame.shape[0] * 0.012:
+                return None
+            box = self._reward_box(chapter, rows)
+            if box is None:
+                return None
+            # ok 将 0 解释为默认阈值 0.8，先取峰值，再应用用户设置。
+            match = self.find_one("Exploration_Question", threshold=0.001, box=box)
+            scores.append(float(match.confidence) if match else 0.0)
+        best = max(scores)
+        self.log_info(f"{self._chapter_label(chapter)} 问号三帧分数 "
+                      f"{[round(s, 3) for s in scores]}，阈值 {threshold:.2f}")
+        return rows if best >= threshold else "skip"
 
-    @staticmethod
-    def _chapter_distance(chapter, visible):
-        if chapter < min(visible):
-            return min(visible) - chapter
-        if chapter > max(visible):
-            return chapter - max(visible)
-        return 0
+    def _scroll_plan(self, chapter, rows, check_question_gate):
+        if not rows:
+            return None
+        if chapter in rows:
+            if check_question_gate and self._reward_box(chapter, rows) is None:
+                return True, True
+            return None
+        low, high = min(rows), max(rows)
+        return chapter >= (low + high) / 2, low < chapter < high
 
-    def _select_chapter(self, chapter):
-        target_label = self._chapter_label(chapter)
-        unchanged_steps = 0
-        last_visible = None
-        last_distance = None
-
+    def _select_chapter(self, chapter, check_question_gate=False):
+        label = self._chapter_label(chapter)
+        last_position = None
+        unchanged = 0
         for step in range(self.CHAPTER_MAX_SWIPES + 1):
-            if self._click_visible_chapter(chapter):
-                self.sleep(1)
-                return True
-
-            visible = self._visible_chapter_numbers()
-            if not visible:
-                self.log_warning(f"右侧章节窗口未识别到列表，目标：{target_label}")
-                return False
-
-            distance = self._chapter_distance(chapter, visible)
-            if last_visible == tuple(visible):
-                unchanged_steps += 1
-            else:
-                unchanged_steps = 0
-
-            if last_distance is not None:
-                if distance < last_distance:
-                    self.log_info(f"识别到的章节已向目标 {target_label} 靠近，继续当前方向")
-                elif distance > last_distance:
-                    self.log_info(f"识别到的章节远离目标 {target_label}，下一步重新判断方向")
-            last_visible = tuple(visible)
-            last_distance = distance
-
-            if unchanged_steps >= 2:
-                self.log_warning(f"章节列表已到边界，未找到 {target_label}，可见章节：{visible}")
-                return False
-
-            if chapter < min(visible):
-                toward_larger = False
-            elif chapter > max(visible):
-                toward_larger = True
-            else:
-                # 目标编号位于当前可见范围，但 OCR 没有直接命中，稍等后再试一次。
+            samples = []
+            for index in range(3):
+                if index:
+                    self.sleep(0.3)
+                rows = self._chapter_sample(chapter)
+                samples.append(rows)
+                if chapter in rows and not self._scroll_plan(chapter, rows, check_question_gate):
+                    break
+            plan = self._scroll_plan(chapter, rows, check_question_gate)
+            if plan:
+                # 至少两帧给出相同方向，滑动前再独立确认一次。
                 self.sleep(0.5)
-                if self._click_visible_chapter(chapter):
+                rows = self._chapter_sample(chapter)
+                if self._scroll_plan(chapter, rows, check_question_gate) != plan:
+                    plan = None
+                elif sum(self._scroll_plan(chapter, s, check_question_gate) == plan
+                         for s in samples) < 2:
+                    continue
+            if not rows:
+                self.log_warning(f"{label} 章节列表未稳定识别，暂不滑动")
+                if step >= 2:
+                    return False
+                continue
+            if not plan:
+                if chapter not in rows:
+                    continue
+                if check_question_gate:
+                    checked = self._check_reward(chapter, rows)
+                    if checked == "skip":
+                        return "skip"
+                    if not checked:
+                        self.log_info(f"{label} 奖励槽位置不稳定，重新定位")
+                        continue
+                    rows = checked
+                if self._click_visible_chapter(chapter, list(rows.items())):
                     self.sleep(1)
                     return True
-                toward_larger = chapter >= (min(visible) + max(visible)) / 2
-
-            self.log_info(f"当前可见章节 {visible}，目标 {target_label}")
-            if step == self.CHAPTER_MAX_SWIPES:
+                continue
+            position = tuple(sorted((n, round(b.y / self.frame.shape[0], 2)) for n, b in rows.items()))
+            unchanged = unchanged + 1 if position == last_position else 0
+            last_position = position
+            if unchanged >= 3 or step == self.CHAPTER_MAX_SWIPES:
                 break
-            self._scroll_chapter_list(toward_larger)
-
-        self.log_warning(f"滑动 {self.CHAPTER_MAX_SWIPES} 次后仍未找到 {target_label}")
+            larger, small = plan
+            self.log_info(f"定位 {label}，可见章节 {sorted(rows)}，复核后滑动")
+            if small:
+                self._scroll_small_step(larger)
+            else:
+                self._scroll_chapter_list(larger)
+        self.log_warning(f"{label} 定位失败，未能完成判定")
         return False
 
     def _exploration_toolbar_visible(self):
-        # 右侧章节文字可能在动画期间漏识别，用底部两个独立图标确认地图。
+        # 部分图标会被活动标记遮挡，任意两个独立入口即可确认探索底栏。
         bottom = self.B("bottom")
-        return bool(self.find_one("Exploration_Hero", box=bottom, threshold=0.85)
-                    and self.find_one("Exploration_Soul", box=bottom, threshold=0.85))
+        hits = 0
+        for name in ("Exploration_Hero", "Exploration_Soul", "Exploration_Awake", "Exploration_Delegation"):
+            if self.find_one(name, box=bottom, threshold=0.85):
+                hits += 1
+                if hits == 2:
+                    return True
+        return False
 
     def _is_in_exploration_interface(self):
         return self._exploration_toolbar_visible() or len(self._visible_chapter_entries()) >= 2
 
-    def _safe_to_back(self):
-        # wait_click_feature 会重新取帧，因此在最终点击所用帧上复核。
-        if self._exploration_toolbar_visible():
-            return "map"
-        return self.find_one("Back", threshold=0.7, box=self.B("Back"))
+    def _exploration_action(self):
+        # 探索列表本身也有 Back。必须在决定点击的这一帧复核底栏与章节文字。
+        if self._is_in_exploration_interface():
+            return "map", None
+
+        for name, box in (("Home_Explore", self.B("Home_Explore")),
+                          ("Fox_Home_Explore", self.box_of_screen(0.55, 0.27, 0.63, 0.44))):
+            entrance = self.find_one(name, threshold=0.75, box=box)
+            if entrance:
+                return "home", entrance
+
+        back = self.find_one("Back", threshold=0.7, box=self.B("Back"))
+        if back and self.ocr(match=re.compile("探索|组队"),
+                             box=self.box_of_screen(0.68, 0.79, 0.94, 0.95)):
+            return "detail", back
+        if back and self._story_map_visible():
+            return "chapter", back
+        return None
 
     def _ensure_in_exploration_interface(self, max_backs=3):
-        if self.wait_until(
-            self._is_in_exploration_interface,
-            time_out=2,
-            settle_time=0.5,
-            raise_if_not_found=False,
-        ):
-            self.log_info("当前已在探索界面，无需返回")
-            return True
-
-        confirm_box = self.box_of_screen(0.53, 0.5, 0.68, 0.62)
         for attempt in range(1, max_backs + 1):
-            self.log_info(f"当前不在探索界面，执行第 {attempt} 次返回")
-            action = self.wait_until(self._safe_to_back, time_out=3, settle_time=0.3)
-            if isinstance(action, str) and action == "map":
-                self.log_info("已检测到探索底栏，取消返回")
-                return True
+            action = self.wait_until(self._exploration_action, time_out=4, settle_time=0.4)
             if not action:
-                if self.ocr_and_click(
-                    "确认|确定",
-                    1,
-                    time_out=1,
-                    box=confirm_box,
-                ):
-                    self.log_info("确认离开当前页面")
-                    if self.wait_until(
-                        self._is_in_exploration_interface,
-                        time_out=3,
-                        settle_time=0.5,
-                        raise_if_not_found=False,
-                    ):
-                        self.log_info("已返回探索界面")
-                        return True
-                    continue
-                self.log_warning("找不到 Back，无法返回探索界面")
-                return False
-
-            self.click_box(action, after_sleep=1)
-            if self.wait_until(
-                self._is_in_exploration_interface,
-                time_out=3,
-                settle_time=0.5,
-                raise_if_not_found=False,
+                self.log_warning(f"暂未识别探索页、庭院或章节页面，等待重试 ({attempt}/{max_backs})")
+                continue
+            page, button = action
+            if page == "map":
+                self.log_info("已确认探索列表，继续主线")
+                return True
+            if page == "home":
+                self.log_info("已回到庭院，重新进入探索")
+            else:
+                self.log_info("从章节详情返回探索" if page == "detail" else "从章节地图返回探索")
+            self.click_box(button, after_sleep=1)
+            if page == "chapter" and self.wait_ocr(
+                match=re.compile("退出|离开"), box=self.box_of_screen(0.25, 0.3, 0.75, 0.55),
+                time_out=2,
             ):
-                self.log_info(f"已返回探索界面，共返回 {attempt} 次")
+                self.ocr_and_click("确认|确定", 1, time_out=1,
+                                   box=self.box_of_screen(0.53, 0.5, 0.68, 0.62))
+            if self.wait_until(self._is_in_exploration_interface, time_out=4, settle_time=0.4):
+                self.log_info(f"已恢复探索列表，第 {attempt} 次尝试")
                 return True
 
-            if self.ocr_and_click(
-                "确认|确定",
-                1,
-                time_out=1,
-                box=confirm_box,
-            ):
-                self.log_info("确认离开当前页面")
-
-            if self.wait_until(
-                self._is_in_exploration_interface,
-                time_out=3,
-                settle_time=0.5,
-                raise_if_not_found=False,
-            ):
-                self.log_info(f"已返回探索界面，共返回 {attempt} 次")
-                return True
-
-        self.log_warning(f"返回 {max_backs} 次后仍未进入探索界面")
+        self.log_warning(f"尝试 {max_backs} 次仍未确认探索列表，保留当前画面")
+        self.screenshot("主线探索恢复失败")
         return False
 
     def Exploration_page(
@@ -596,29 +547,12 @@ class MainStoryTask(BuffBattleTask):
                 self.log_info("open buff")
             else:
                 self.log_info("not open buff")
-        if check_question_gate and chapter < self.CHAPTER_MAX:
-            entries = self._position_chapter_pair(chapter)
-            if entries is None:
-                self.log_warning(
-                    f"{self._chapter_label(chapter)}/"
-                    f"{self._chapter_label(chapter + 1)} 无法同屏判定，跳过该章节"
-                )
-                return "skip"
-            if not self._question_icon_between(chapter, entries):
-                return "skip"
-            if not self._click_visible_chapter(chapter, entries):
-                self.log_warning(f"问号判定通过，但点击 {self._chapter_label(chapter)} 失败")
-                return False
-            self.sleep(1)
-        else:
-            if check_question_gate and chapter == self.CHAPTER_MAX:
-                self.log_info(
-                    f"{self._chapter_label(chapter)} 没有下一章，"
-                    "不参与相邻章节问号图判定"
-                )
-            if not self._select_chapter(chapter):
-                self.log_info(f"找不到{self._chapter_label(chapter)}")
-                return False
+        selected = self._select_chapter(chapter, check_question_gate)
+        if selected == "skip":
+            return "skip"
+        if not selected:
+            self.log_warning(f"{self._chapter_label(chapter)} 定位失败，无法确认奖励槽")
+            return "unlocated" if check_question_gate else False
         if  (text:=self.ocr_and_click(['困难'],1,box=self.box_of_screen(0.01, 0.25, 0.13, 0.51))):
             return True
         else:
@@ -885,7 +819,7 @@ class MainStoryTask(BuffBattleTask):
                 if not self._is_in_exploration_interface():
                     self.log_warning(f"第 {attempt} 次未识别到探索按钮或章节列表")
                     continue
-                if not self._select_chapter(self.current_chapter):
+                if self._select_chapter(self.current_chapter, self.config.get("跳过不匹配章节", True)) is not True:
                     continue
                 if not self.ocr_and_click(["困难"], 1, box=self.box_of_screen(0.01, 0.25, 0.13, 0.51)):
                     continue
@@ -965,4 +899,5 @@ class MainStoryTask(BuffBattleTask):
                 return True
             return False
 
-        return self._ensure_in_exploration_interface()
+        # 章间恢复由 run 在下一章开始前统一处理，避免连续检查两次后误点返回。
+        return True

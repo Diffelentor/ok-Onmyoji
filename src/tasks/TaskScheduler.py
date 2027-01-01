@@ -17,7 +17,8 @@ class TaskScheduler(BaseOmjTask):
 
 
         self.default_config.update({
-            "任务列表": self.ALL_TASKS.copy(),
+            # 日常签到已包含一键完成，独立的庭院事务按需勾选。
+            "任务列表": [name for name in self.ALL_TASKS if name != "休闲-庭院事务"],
         })
         for name in self.ALL_TASKS:
             self.default_config.update({f"{name}": 20})

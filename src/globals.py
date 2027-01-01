@@ -9,6 +9,7 @@ from ok.util.config import Config
 logger = Logger.get_logger(__name__)
 
 # ── 全局任务注册（新增任务只改这里）──
+from src.tasks.CourtyardTask import CourtyardTask
 from src.tasks.DailyTask import DailyTask
 from src.tasks.ExplorationTask import ExplorationTask
 from src.tasks.MainStoryTask import MainStoryTask
@@ -47,6 +48,7 @@ TASK_MAP = {
     "周常-秘闻竞速":SecretTask,
     "活动-战斗-当期爬塔": GameEventsBattleTask,
     "活动-战斗-超鬼王": UberBossTask,
+    "休闲-庭院事务": CourtyardTask,
 }
 
 ALL_TASK_NAMES = list(TASK_MAP.keys())
